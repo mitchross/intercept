@@ -243,6 +243,7 @@ const MapUtils = {
         // --- Graticule toggle control (always added; defaultVisible via options.graticule) ---
         const grat = this.addGraticuleControl(map, {
             defaultVisible: options.graticule !== false,
+            position: options.graticulePosition,  // a map with its own bottom-left panel moves it
         });
         handles.showGraticule = grat.show;
         handles.hideGraticule = grat.hide;
@@ -354,13 +355,20 @@ const MapUtils = {
         const clockEl = tr.querySelector('.map-hud-clock');
         const dotEl   = tr.querySelector('.map-hud-dot');
 
-        // Clock tick
+        // Clock tick — user's timezone (browser-local by default) plus UTC.
         const updateClock = () => {
             if (!document.body.contains(container)) return;
-            clockEl.textContent = new Date().toISOString().substring(11, 19) + ' UTC';
+            const now = new Date();
+            const utc = now.toISOString().substring(11, 19) + ' UTC';
+            // 'local' maps to no IANA zone, so getIANA() is empty for the default.
+            if (typeof InterceptTime !== 'undefined') {
+                clockEl.textContent = InterceptTime.fullTime(now) + InterceptTime.tzSuffix() + '  ·  ' + utc;
+            } else {
+                clockEl.textContent = utc;
+            }
         };
         updateClock();
-        const clockInterval = setInterval(updateClock, 1000);
+        const clockInterval = VisibleInterval.set(updateClock, 1000);
 
         return {
             updateCount(n) {
@@ -370,7 +378,7 @@ const MapUtils = {
                 dotEl.className = `map-hud-dot ${online === true ? 'online' : online === false ? 'offline' : ''}`;
             },
             remove() {
-                clearInterval(clockInterval);
+                VisibleInterval.clear(clockInterval);
                 tl.remove();
                 tr.remove();
             },

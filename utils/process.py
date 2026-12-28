@@ -15,7 +15,7 @@ from typing import Any
 
 from .dependencies import check_tool
 
-logger = logging.getLogger('intercept.process')
+logger = logging.getLogger("intercept.process")
 
 # Track all spawned processes for cleanup
 _spawned_processes: list[subprocess.Popen] = []
@@ -26,6 +26,21 @@ def register_process(process: subprocess.Popen) -> None:
     """Register a spawned process for cleanup on exit."""
     with _process_lock:
         _spawned_processes.append(process)
+
+
+def drain_in_background(stream) -> None:
+    """Read and discard a pipe until it closes.
+
+    For tools that keep writing status to stderr (hackrf_transfer prints a
+    line a second): an unread pipe fills up and the tool blocks.
+    """
+
+    def _drain() -> None:
+        with contextlib.suppress(Exception):
+            while stream.read(4096):
+                pass
+
+    threading.Thread(target=_drain, daemon=True).start()
 
 
 def unregister_process(process: subprocess.Popen) -> None:
@@ -62,6 +77,7 @@ def cleanup_all_processes() -> None:
     # Stop DataStore cleanup timers and run final cleanup
     try:
         from utils.cleanup import cleanup_manager
+
         cleanup_manager.cleanup_now()
         cleanup_manager.stop()
     except Exception as e:
@@ -107,8 +123,72 @@ def safe_terminate(process: subprocess.Popen | None, timeout: float = 2.0) -> bo
         return False
 
 
+def _leads_group(process: subprocess.Popen) -> bool:
+    """Whether a process leads its own group (started with start_new_session)."""
+    try:
+        return os.getpgid(process.pid) == process.pid
+    except (ProcessLookupError, OSError):
+        return False
+
+
+def _signal_process(process: subprocess.Popen, sig: int, group: bool) -> None:
+    """Signal a process, or its whole group if it leads one, so a decoder's
+    children go with it."""
+    with contextlib.suppress(ProcessLookupError, OSError):
+        if group:
+            os.killpg(process.pid, sig)
+        else:
+            process.send_signal(sig)
+
+
+def terminate_together(
+    processes: list[subprocess.Popen | None], timeout: float = 2.0, kill_timeout: float = 2.0
+) -> list[subprocess.Popen]:
+    """Stop a mode's processes together, and wait until they are gone.
+
+    Every process gets SIGTERM at once and they share one deadline, rather
+    than each waiting its turn. Survivors get SIGKILL, and are waited for:
+    until a decoder has actually exited it still holds the SDR, and
+    releasing the device before then lets the next start fail as busy.
+    Returns the processes still alive afterwards (normally none).
+    """
+    procs = [p for p in processes if p is not None]
+    # Noted before signalling: once a leader has exited, its group can no
+    # longer be looked up from it, though its children may still be running.
+    leaders = {p.pid for p in procs if p.poll() is None and _leads_group(p)}
+    for process in procs:
+        if process.poll() is None:
+            _signal_process(process, signal.SIGTERM, process.pid in leaders)
+
+    deadline = time.monotonic() + timeout
+    for process in procs:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=max(0.0, deadline - time.monotonic()))
+
+    stubborn = [p for p in procs if p.poll() is None]
+    for process in stubborn:
+        _signal_process(process, signal.SIGKILL, process.pid in leaders)
+    # A leader that obeyed SIGTERM can leave children that did not
+    for pgid in leaders:
+        with contextlib.suppress(ProcessLookupError, OSError):
+            os.killpg(pgid, signal.SIGKILL)
+    deadline = time.monotonic() + kill_timeout
+    for process in stubborn:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=max(0.0, deadline - time.monotonic()))
+
+    for process in procs:
+        close_process_pipes(process)
+        unregister_process(process)
+    survivors = [p for p in procs if p.poll() is None]
+    for process in survivors:
+        logger.warning(f"Process {process.pid} did not exit after SIGKILL (stuck in the kernel, e.g. on USB)")
+    return survivors
+
+
 # Register cleanup handlers
 atexit.register(cleanup_all_processes)
+
 
 # Handle signals for graceful shutdown
 def _signal_handler(signum, frame):
@@ -119,6 +199,7 @@ def _signal_handler(signum, frame):
     Process cleanup is handled by the atexit handler registered above.
     """
     import sys
+
     if signum == signal.SIGINT:
         raise KeyboardInterrupt()
     sys.exit(0)
@@ -131,6 +212,7 @@ def _is_under_gunicorn():
     """Check if we're running inside a gunicorn worker."""
     try:
         import gunicorn.arbiter  # noqa: F401
+
         # If gunicorn is importable AND we were invoked via gunicorn, the
         # arbiter will have installed its own signal handlers already.
         # Check the current SIGTERM handler — if it's not the default,
@@ -139,6 +221,7 @@ def _is_under_gunicorn():
         return current not in (signal.SIG_DFL, signal.SIG_IGN, None)
     except ImportError:
         return False
+
 
 if not _is_under_gunicorn():
     try:
@@ -150,15 +233,26 @@ if not _is_under_gunicorn():
 
 
 def cleanup_stale_processes() -> None:
-    """Kill any stale processes from previous runs (but not system services)."""
+    """Kill any stale processes from previous runs (but not system services).
+
+    Use SIGTERM first so decoders (rtl_433, multimon-ng, rtl_fm) can run
+    their cleanup handlers and release USB endpoints cleanly.  Only fall
+    back to SIGKILL via pkill -9 if a process does not respond to SIGTERM.
+    """
     # Note: dump1090 is NOT included here as users may run it as a system service
-    processes_to_kill = ['rtl_adsb', 'rtl_433', 'multimon-ng', 'rtl_fm']
+    processes_to_kill = ["rtl_adsb", "rtl_433", "multimon-ng", "rtl_fm"]
     for proc_name in processes_to_kill:
+        # First attempt graceful termination.
         with contextlib.suppress(subprocess.SubprocessError, OSError):
-            subprocess.run(['pkill', '-9', proc_name], capture_output=True)
+            subprocess.run(["pkill", proc_name], capture_output=True, timeout=2)
+        # Brief wait for processes that honour SIGTERM.
+        time.sleep(0.2)
+        # Force-kill any survivors.
+        with contextlib.suppress(subprocess.SubprocessError, OSError):
+            subprocess.run(["pkill", "-9", proc_name], capture_output=True, timeout=0.5)
 
 
-_DUMP1090_PID_FILE = Path(__file__).resolve().parent.parent / 'instance' / 'dump1090.pid'
+_DUMP1090_PID_FILE = Path(__file__).resolve().parent.parent / "instance" / "dump1090.pid"
 
 
 def write_dump1090_pid(pid: int) -> None:
@@ -183,18 +277,15 @@ def clear_dump1090_pid() -> None:
 def _is_dump1090_process(pid: int) -> bool:
     """Check if the given PID is actually a dump1090/readsb process."""
     try:
-        if platform.system() == 'Linux':
-            cmdline_path = Path(f'/proc/{pid}/cmdline')
+        if platform.system() == "Linux":
+            cmdline_path = Path(f"/proc/{pid}/cmdline")
             if cmdline_path.exists():
-                cmdline = cmdline_path.read_bytes().replace(b'\x00', b' ').decode('utf-8', errors='ignore')
-                return 'dump1090' in cmdline or 'readsb' in cmdline
+                cmdline = cmdline_path.read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
+                return "dump1090" in cmdline or "readsb" in cmdline
         # macOS or fallback
-        result = subprocess.run(
-            ['ps', '-p', str(pid), '-o', 'comm='],
-            capture_output=True, text=True, timeout=5
-        )
+        result = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True, timeout=5)
         comm = result.stdout.strip()
-        return 'dump1090' in comm or 'readsb' in comm
+        return "dump1090" in comm or "readsb" in comm
     except Exception:
         return False
 
@@ -247,7 +338,7 @@ def is_valid_mac(mac: str | None) -> bool:
     """Validate MAC address format."""
     if not mac:
         return False
-    return bool(re.match(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$', mac))
+    return bool(re.match(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", mac))
 
 
 def is_valid_channel(channel: str | int | None) -> bool:
@@ -263,41 +354,34 @@ def detect_devices() -> list[dict[str, Any]]:
     """Detect RTL-SDR devices."""
     devices: list[dict[str, Any]] = []
 
-    if not check_tool('rtl_test'):
+    if not check_tool("rtl_test"):
         return devices
 
     try:
-        result = subprocess.run(
-            ['rtl_test', '-t'],
-            capture_output=True,
-            text=True,
-            timeout=5
-        )
+        result = subprocess.run(["rtl_test", "-t"], capture_output=True, text=True, timeout=5)
         output = result.stderr + result.stdout
 
         # Parse device info
-        device_pattern = r'(\d+):\s+(.+?)(?:,\s*SN:\s*(\S+))?$'
+        device_pattern = r"(\d+):\s+(.+?)(?:,\s*SN:\s*(\S+))?$"
 
-        for line in output.split('\n'):
+        for line in output.split("\n"):
             line = line.strip()
             match = re.match(device_pattern, line)
             if match:
-                devices.append({
-                    'index': int(match.group(1)),
-                    'name': match.group(2).strip().rstrip(','),
-                    'serial': match.group(3) or 'N/A'
-                })
+                devices.append(
+                    {
+                        "index": int(match.group(1)),
+                        "name": match.group(2).strip().rstrip(","),
+                        "serial": match.group(3) or "N/A",
+                    }
+                )
 
         if not devices:
-            found_match = re.search(r'Found (\d+) device', output)
+            found_match = re.search(r"Found (\d+) device", output)
             if found_match:
                 count = int(found_match.group(1))
                 for i in range(count):
-                    devices.append({
-                        'index': i,
-                        'name': f'RTL-SDR Device {i}',
-                        'serial': 'Unknown'
-                    })
+                    devices.append({"index": i, "name": f"RTL-SDR Device {i}", "serial": "Unknown"})
 
     except Exception:
         pass

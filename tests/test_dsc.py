@@ -13,97 +13,99 @@ class TestDSCParser:
         from utils.dsc.parser import get_country_from_mmsi
 
         # UK ships start with 232-235
-        assert get_country_from_mmsi('232123456') == 'United Kingdom'
-        assert get_country_from_mmsi('235987654') == 'United Kingdom'
+        assert get_country_from_mmsi("232123456") == "United Kingdom"
+        assert get_country_from_mmsi("235987654") == "United Kingdom"
 
         # US ships start with 303, 338, 366-369
-        assert get_country_from_mmsi('366123456') == 'USA'
-        assert get_country_from_mmsi('369000001') == 'USA'
+        assert get_country_from_mmsi("366123456") == "USA"
+        assert get_country_from_mmsi("369000001") == "USA"
 
         # Panama (common flag of convenience)
-        assert get_country_from_mmsi('351234567') == 'Panama'
-        assert get_country_from_mmsi('370000001') == 'Panama'
+        assert get_country_from_mmsi("351234567") == "Panama"
+        assert get_country_from_mmsi("370000001") == "Panama"
 
         # Norway
-        assert get_country_from_mmsi('257123456') == 'Norway'
+        assert get_country_from_mmsi("257123456") == "Norway"
 
         # Germany
-        assert get_country_from_mmsi('211000001') == 'Germany'
+        assert get_country_from_mmsi("211000001") == "Germany"
 
     def test_get_country_from_mmsi_coast_station(self):
         """Test country lookup for coast station MMSI (starts with 00)."""
         from utils.dsc.parser import get_country_from_mmsi
 
         # Coast stations: 00 + MID
-        assert get_country_from_mmsi('002320001') == 'United Kingdom'
-        assert get_country_from_mmsi('003660001') == 'USA'
+        assert get_country_from_mmsi("002320001") == "United Kingdom"
+        assert get_country_from_mmsi("003660001") == "USA"
 
     def test_get_country_from_mmsi_group_station(self):
         """Test country lookup for group station MMSI (starts with 0)."""
         from utils.dsc.parser import get_country_from_mmsi
 
         # Group call: 0 + MID
-        assert get_country_from_mmsi('023200001') == 'United Kingdom'
-        assert get_country_from_mmsi('036600001') == 'USA'
+        assert get_country_from_mmsi("023200001") == "United Kingdom"
+        assert get_country_from_mmsi("036600001") == "USA"
 
     def test_get_country_from_mmsi_unknown(self):
         """Test country lookup returns None for unknown MID."""
         from utils.dsc.parser import get_country_from_mmsi
 
-        assert get_country_from_mmsi('999999999') is None
-        assert get_country_from_mmsi('100000000') is None
+        assert get_country_from_mmsi("999999999") is None
+        assert get_country_from_mmsi("100000000") is None
 
     def test_get_country_from_mmsi_invalid(self):
         """Test country lookup handles invalid input."""
         from utils.dsc.parser import get_country_from_mmsi
 
-        assert get_country_from_mmsi('') is None
+        assert get_country_from_mmsi("") is None
         assert get_country_from_mmsi(None) is None
-        assert get_country_from_mmsi('12') is None
+        assert get_country_from_mmsi("12") is None
 
     def test_get_distress_nature_text(self):
         """Test distress nature code to text conversion."""
         from utils.dsc.parser import get_distress_nature_text
 
-        assert get_distress_nature_text(100) == 'UNDESIGNATED'
-        assert get_distress_nature_text(101) == 'FIRE'
-        assert get_distress_nature_text(102) == 'FLOODING'
-        assert get_distress_nature_text(103) == 'COLLISION'
-        assert get_distress_nature_text(106) == 'SINKING'
-        assert get_distress_nature_text(109) == 'PIRACY'
-        assert get_distress_nature_text(110) == 'MOB'  # Man overboard
+        assert get_distress_nature_text(100) == "FIRE_EXPLOSION"
+        assert get_distress_nature_text(101) == "FLOODING"
+        assert get_distress_nature_text(102) == "COLLISION"
+        assert get_distress_nature_text(103) == "GROUNDING"
+        assert get_distress_nature_text(105) == "SINKING"
+        assert get_distress_nature_text(107) == "UNDESIGNATED"
+        assert get_distress_nature_text(109) == "PIRACY_ARMED_ROBBERY"
+        assert get_distress_nature_text(110) == "MAN_OVERBOARD"
+        assert get_distress_nature_text(112) == "EPIRB"
 
     def test_get_distress_nature_text_unknown(self):
         """Test distress nature returns formatted unknown for invalid codes."""
         from utils.dsc.parser import get_distress_nature_text
 
-        assert 'UNKNOWN' in get_distress_nature_text(999)
-        assert '999' in get_distress_nature_text(999)
+        assert "UNKNOWN" in get_distress_nature_text(999)
+        assert "999" in get_distress_nature_text(999)
 
     def test_get_distress_nature_text_string_input(self):
         """Test distress nature accepts string input."""
         from utils.dsc.parser import get_distress_nature_text
 
-        assert get_distress_nature_text('101') == 'FIRE'
-        assert get_distress_nature_text('invalid') == 'invalid'
+        assert get_distress_nature_text("101") == "FLOODING"
+        assert get_distress_nature_text("invalid") == "invalid"
 
     def test_get_format_text(self):
         """Test format code to text conversion per ITU-R M.493."""
         from utils.dsc.parser import get_format_text
 
-        assert get_format_text(102) == 'ALL_SHIPS'
-        assert get_format_text(112) == 'INDIVIDUAL'
-        assert get_format_text(114) == 'INDIVIDUAL_ACK'
-        assert get_format_text(116) == 'GROUP'
-        assert get_format_text(120) == 'DISTRESS'
-        assert get_format_text(123) == 'ALL_SHIPS_URGENCY_SAFETY'
+        assert get_format_text(102) == "GEOGRAPHIC_AREA"
+        assert get_format_text(112) == "DISTRESS"
+        assert get_format_text(114) == "GROUP"
+        assert get_format_text(116) == "ALL_SHIPS"
+        assert get_format_text(120) == "INDIVIDUAL"
+        assert get_format_text(123) == "INDIVIDUAL_SEMI_AUTO"
 
     def test_get_format_text_unknown(self):
         """Test format code returns unknown for invalid codes."""
         from utils.dsc.parser import get_format_text
 
         result = get_format_text(999)
-        assert 'UNKNOWN' in result
+        assert "UNKNOWN" in result
 
     def test_get_format_text_removed_codes(self):
         """Test that non-ITU format codes are no longer recognized."""
@@ -112,269 +114,289 @@ class TestDSCParser:
         # These were previously defined but are not ITU-R M.493 specifiers
         for code in [100, 104, 106, 108, 110, 118]:
             result = get_format_text(code)
-            assert 'UNKNOWN' in result
+            assert "UNKNOWN" in result
 
     def test_get_telecommand_text(self):
         """Test telecommand code to text conversion."""
         from utils.dsc.parser import get_telecommand_text
 
-        assert get_telecommand_text(100) == 'F3E_G3E_ALL'
-        assert get_telecommand_text(105) == 'DATA'
-        assert get_telecommand_text(107) == 'DISTRESS_ACK'
-        assert get_telecommand_text(111) == 'TEST'
+        assert get_telecommand_text(100) == "F3E/G3E ALL MODES TP"
+        assert get_telecommand_text(107) == "DISTRESS_ACK"
+        assert get_telecommand_text(118) == "TEST"
+        assert get_telecommand_text(126) == "NO_INFORMATION"
+        # Unverified codes report UNKNOWN rather than guessing a label
+        assert "UNKNOWN" in get_telecommand_text(105)
 
     def test_get_category_priority(self):
         """Test category priority values."""
         from utils.dsc.parser import get_category_priority
 
         # Distress has highest priority (0)
-        assert get_category_priority('DISTRESS') == 0
-        assert get_category_priority('distress') == 0
+        assert get_category_priority("DISTRESS") == 0
+        assert get_category_priority("distress") == 0
 
         # Urgency/safety
-        assert get_category_priority('ALL_SHIPS_URGENCY_SAFETY') == 2
+        assert get_category_priority("ALL_SHIPS_URGENCY_SAFETY") == 2
 
         # Routine-level
-        assert get_category_priority('ALL_SHIPS') == 5
-        assert get_category_priority('GROUP') == 5
-        assert get_category_priority('INDIVIDUAL') == 5
+        assert get_category_priority("ALL_SHIPS") == 5
+        assert get_category_priority("GROUP") == 5
+        assert get_category_priority("INDIVIDUAL") == 5
 
         # Unknown gets default high number
-        assert get_category_priority('UNKNOWN') == 10
+        assert get_category_priority("UNKNOWN") == 10
 
     def test_validate_mmsi_valid(self):
         """Test MMSI validation with valid numbers."""
         from utils.dsc.parser import validate_mmsi
 
-        assert validate_mmsi('232123456') is True
-        assert validate_mmsi('366000001') is True
-        assert validate_mmsi('002320001') is True  # Coast station
-        assert validate_mmsi('023200001') is True  # Group station
+        assert validate_mmsi("232123456") is True
+        assert validate_mmsi("366000001") is True
+        assert validate_mmsi("002320001") is True  # Coast station
+        assert validate_mmsi("023200001") is True  # Group station
 
     def test_validate_mmsi_invalid(self):
         """Test MMSI validation rejects invalid numbers."""
         from utils.dsc.parser import validate_mmsi
 
-        assert validate_mmsi('') is False
+        assert validate_mmsi("") is False
         assert validate_mmsi(None) is False
-        assert validate_mmsi('12345678') is False  # Too short
-        assert validate_mmsi('1234567890') is False  # Too long
-        assert validate_mmsi('abcdefghi') is False  # Not digits
-        assert validate_mmsi('000000000') is False  # All zeros
+        assert validate_mmsi("12345678") is False  # Too short
+        assert validate_mmsi("1234567890") is False  # Too long
+        assert validate_mmsi("abcdefghi") is False  # Not digits
+        assert validate_mmsi("000000000") is False  # All zeros
 
     def test_classify_mmsi(self):
         """Test MMSI classification."""
         from utils.dsc.parser import classify_mmsi
 
         # Ship stations (start with 2-7)
-        assert classify_mmsi('232123456') == 'ship'
-        assert classify_mmsi('366000001') == 'ship'
-        assert classify_mmsi('503000001') == 'ship'
+        assert classify_mmsi("232123456") == "ship"
+        assert classify_mmsi("366000001") == "ship"
+        assert classify_mmsi("503000001") == "ship"
 
         # Coast stations (start with 00)
-        assert classify_mmsi('002320001') == 'coast'
+        assert classify_mmsi("002320001") == "coast"
 
         # Group stations (start with 0, not 00)
-        assert classify_mmsi('023200001') == 'group'
+        assert classify_mmsi("023200001") == "group"
 
         # SAR aircraft (start with 111)
-        assert classify_mmsi('111232001') == 'sar'
+        assert classify_mmsi("111232001") == "sar"
 
         # Aids to Navigation (start with 99)
-        assert classify_mmsi('992321001') == 'aton'
+        assert classify_mmsi("992321001") == "aton"
 
         # Unknown
-        assert classify_mmsi('invalid') == 'unknown'
-        assert classify_mmsi('812345678') == 'unknown'
+        assert classify_mmsi("invalid") == "unknown"
+        assert classify_mmsi("812345678") == "unknown"
 
     def test_parse_dsc_message_distress(self):
-        """Test parsing a distress message with ITU format 120."""
+        """Test parsing a distress message with ITU format 112."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 120,
-            'source_mmsi': '232123456',
-            'dest_mmsi': '002320001',
-            'category': 'DISTRESS',
-            'nature': 101,
-            'position': {'lat': 51.5, 'lon': -0.1},
-            'telecommand1': 100,
-            'timestamp': '2025-01-15T12:00:00Z',
-            'raw': '120002032123456101100127',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 112,
+                "source_mmsi": "232123456",
+                "dest_mmsi": "002320001",
+                "category": "DISTRESS",
+                "nature": 101,
+                "position": {"lat": 51.5, "lon": -0.1},
+                "telecommand1": 100,
+                "timestamp": "2025-01-15T12:00:00Z",
+                "raw": "112002032123456101100127",
+            }
+        )
 
         msg = parse_dsc_message(raw)
 
         assert msg is not None
-        assert msg['type'] == 'dsc_message'
-        assert msg['source_mmsi'] == '232123456'
-        assert msg['category'] == 'DISTRESS'
-        assert msg['source_country'] == 'United Kingdom'
-        assert msg['nature_of_distress'] == 'FIRE'
-        assert msg['latitude'] == 51.5
-        assert msg['longitude'] == -0.1
-        assert msg['is_critical'] is True
-        assert msg['priority'] == 0
+        assert msg["type"] == "dsc_message"
+        assert msg["source_mmsi"] == "232123456"
+        assert msg["category"] == "DISTRESS"
+        assert msg["source_country"] == "United Kingdom"
+        assert msg["nature_of_distress"] == "FLOODING"
+        assert msg["latitude"] == 51.5
+        assert msg["longitude"] == -0.1
+        assert msg["is_critical"] is True
+        assert msg["priority"] == 0
 
     def test_parse_dsc_message_group(self):
         """Test parsing a group call message."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 116,
-            'source_mmsi': '366000001',
-            'dest_mmsi': '023200001',
-            'category': 'GROUP',
-            'timestamp': '2025-01-15T12:00:00Z',
-            'raw': '116023200001366000001117',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 116,
+                "source_mmsi": "366000001",
+                "dest_mmsi": "023200001",
+                "category": "GROUP",
+                "timestamp": "2025-01-15T12:00:00Z",
+                "raw": "116023200001366000001117",
+            }
+        )
 
         msg = parse_dsc_message(raw)
 
         assert msg is not None
-        assert msg['category'] == 'GROUP'
-        assert msg['source_country'] == 'USA'
-        assert msg['is_critical'] is False
-        assert msg['priority'] == 5
+        assert msg["category"] == "GROUP"
+        assert msg["source_country"] == "USA"
+        assert msg["is_critical"] is False
+        assert msg["priority"] == 5
 
     def test_parse_dsc_message_individual(self):
         """Test parsing an individual call message."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 112,
-            'source_mmsi': '366000001',
-            'dest_mmsi': '232123456',
-            'category': 'INDIVIDUAL',
-            'telecommand1': 100,
-            'timestamp': '2025-01-15T12:00:00Z',
-            'raw': '112232123456366000001100122',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 112,
+                "source_mmsi": "366000001",
+                "dest_mmsi": "232123456",
+                "category": "INDIVIDUAL",
+                "telecommand1": 100,
+                "timestamp": "2025-01-15T12:00:00Z",
+                "raw": "112232123456366000001100122",
+            }
+        )
 
         msg = parse_dsc_message(raw)
 
         assert msg is not None
-        assert msg['category'] == 'INDIVIDUAL'
-        assert msg['is_critical'] is False
+        assert msg["category"] == "INDIVIDUAL"
+        assert msg["is_critical"] is False
 
     def test_parse_dsc_message_invalid_json(self):
         """Test parsing rejects invalid JSON."""
         from utils.dsc.parser import parse_dsc_message
 
-        assert parse_dsc_message('not json') is None
-        assert parse_dsc_message('{invalid}') is None
+        assert parse_dsc_message("not json") is None
+        assert parse_dsc_message("{invalid}") is None
 
     def test_parse_dsc_message_missing_type(self):
         """Test parsing rejects messages without correct type."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({'source_mmsi': '232123456'})
+        raw = json.dumps({"source_mmsi": "232123456"})
         assert parse_dsc_message(raw) is None
 
-        raw = json.dumps({'type': 'other', 'source_mmsi': '232123456'})
+        raw = json.dumps({"type": "other", "source_mmsi": "232123456"})
         assert parse_dsc_message(raw) is None
 
     def test_parse_dsc_message_missing_mmsi(self):
         """Test parsing rejects messages without source MMSI."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({'type': 'dsc'})
+        raw = json.dumps({"type": "dsc"})
         assert parse_dsc_message(raw) is None
 
     def test_parse_dsc_message_empty(self):
         """Test parsing handles empty input."""
         from utils.dsc.parser import parse_dsc_message
 
-        assert parse_dsc_message('') is None
+        assert parse_dsc_message("") is None
         assert parse_dsc_message(None) is None
-        assert parse_dsc_message('   ') is None
+        assert parse_dsc_message("   ") is None
 
     def test_parse_dsc_message_rejects_non_itu_format(self):
         """Test parser rejects records with non-ITU format specifier."""
         from utils.dsc.parser import parse_dsc_message
 
         for bad_format in [100, 104, 106, 108, 110, 118, 999]:
-            raw = json.dumps({
-                'type': 'dsc',
-                'format': bad_format,
-                'source_mmsi': '232123456',
-                'category': 'ROUTINE',
-                'raw': '120232123456100127',
-            })
+            raw = json.dumps(
+                {
+                    "type": "dsc",
+                    "format": bad_format,
+                    "source_mmsi": "232123456",
+                    "category": "ROUTINE",
+                    "raw": "120232123456100127",
+                }
+            )
             assert parse_dsc_message(raw) is None, f"Format {bad_format} should be rejected"
 
     def test_parse_dsc_message_rejects_telecommand_out_of_range(self):
         """Test parser rejects records with telecommand out of 100-127 range."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 120,
-            'source_mmsi': '232123456',
-            'dest_mmsi': '002320001',
-            'category': 'DISTRESS',
-            'telecommand1': 200,
-            'timestamp': '2025-01-15T12:00:00Z',
-            'raw': '120002032123456200127',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 120,
+                "source_mmsi": "232123456",
+                "dest_mmsi": "002320001",
+                "category": "DISTRESS",
+                "telecommand1": 200,
+                "timestamp": "2025-01-15T12:00:00Z",
+                "raw": "120002032123456200127",
+            }
+        )
         assert parse_dsc_message(raw) is None
 
     def test_parse_dsc_message_accepts_zero_telecommand(self):
         """Test parser does not drop telecommand with value 100 (truthiness fix)."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 112,
-            'source_mmsi': '232123456',
-            'dest_mmsi': '366000001',
-            'category': 'INDIVIDUAL',
-            'telecommand1': 100,
-            'telecommand2': 100,
-            'timestamp': '2025-01-15T12:00:00Z',
-            'raw': '112366000001232123456100100122',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 112,
+                "source_mmsi": "232123456",
+                "dest_mmsi": "366000001",
+                "category": "INDIVIDUAL",
+                "telecommand1": 100,
+                "telecommand2": 100,
+                "timestamp": "2025-01-15T12:00:00Z",
+                "raw": "112366000001232123456100100122",
+            }
+        )
 
         msg = parse_dsc_message(raw)
         assert msg is not None
-        assert msg['telecommand1'] == 100
-        assert msg['telecommand2'] == 100
+        assert msg["telecommand1"] == 100
+        assert msg["telecommand2"] == 100
 
     def test_parse_dsc_message_validates_raw_field(self):
         """Test parser validates raw field structure."""
         from utils.dsc.parser import parse_dsc_message
 
         # Non-digit raw field
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 120,
-            'source_mmsi': '232123456',
-            'category': 'DISTRESS',
-            'raw': '12abc',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 120,
+                "source_mmsi": "232123456",
+                "category": "DISTRESS",
+                "raw": "12abc",
+            }
+        )
         assert parse_dsc_message(raw) is None
 
         # Raw field length not divisible by 3
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 120,
-            'source_mmsi': '232123456',
-            'category': 'DISTRESS',
-            'raw': '1201',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 120,
+                "source_mmsi": "232123456",
+                "category": "DISTRESS",
+                "raw": "1201",
+            }
+        )
         assert parse_dsc_message(raw) is None
 
         # Raw field with non-EOS last token
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 120,
-            'source_mmsi': '232123456',
-            'category': 'DISTRESS',
-            'raw': '120100',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 120,
+                "source_mmsi": "232123456",
+                "category": "DISTRESS",
+                "raw": "120100",
+            }
+        )
         assert parse_dsc_message(raw) is None
 
     def test_parse_dsc_message_accepts_valid_eos_in_raw(self):
@@ -382,15 +404,17 @@ class TestDSCParser:
         from utils.dsc.parser import parse_dsc_message
 
         for eos in [117, 122, 127]:
-            raw = json.dumps({
-                'type': 'dsc',
-                'format': 120,
-                'source_mmsi': '232123456',
-                'dest_mmsi': '002320001',
-                'category': 'DISTRESS',
-                'timestamp': '2025-01-15T12:00:00Z',
-                'raw': f'120002032123456{eos:03d}',
-            })
+            raw = json.dumps(
+                {
+                    "type": "dsc",
+                    "format": 120,
+                    "source_mmsi": "232123456",
+                    "dest_mmsi": "002320001",
+                    "category": "DISTRESS",
+                    "timestamp": "2025-01-15T12:00:00Z",
+                    "raw": f"120002032123456{eos:03d}",
+                }
+            )
             msg = parse_dsc_message(raw)
             assert msg is not None, f"EOS {eos} should be accepted"
 
@@ -399,89 +423,97 @@ class TestDSCParser:
         from utils.dsc.parser import parse_dsc_message
 
         # All-zeros MMSI
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 120,
-            'source_mmsi': '000000000',
-            'category': 'DISTRESS',
-            'raw': '120000000000127',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 120,
+                "source_mmsi": "000000000",
+                "category": "DISTRESS",
+                "raw": "120000000000127",
+            }
+        )
         assert parse_dsc_message(raw) is None
 
         # Short MMSI
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 120,
-            'source_mmsi': '12345',
-            'category': 'DISTRESS',
-            'raw': '120127',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 120,
+                "source_mmsi": "12345",
+                "category": "DISTRESS",
+                "raw": "120127",
+            }
+        )
         assert parse_dsc_message(raw) is None
 
     def test_parse_dsc_message_nature_zero_not_dropped(self):
         """Test that nature code 0 is not dropped by truthiness check."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 120,
-            'source_mmsi': '232123456',
-            'dest_mmsi': '002320001',
-            'category': 'DISTRESS',
-            'nature': 0,
-            'timestamp': '2025-01-15T12:00:00Z',
-            'raw': '120002032123456000127',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 120,
+                "source_mmsi": "232123456",
+                "dest_mmsi": "002320001",
+                "category": "DISTRESS",
+                "nature": 0,
+                "timestamp": "2025-01-15T12:00:00Z",
+                "raw": "120002032123456000127",
+            }
+        )
 
         msg = parse_dsc_message(raw)
         assert msg is not None
-        assert msg['nature_code'] == 0
+        assert msg["nature_code"] == 0
 
     def test_parse_dsc_message_channel_zero_not_dropped(self):
         """Test that channel value 0 is not dropped by truthiness check."""
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 112,
-            'source_mmsi': '232123456',
-            'dest_mmsi': '366000001',
-            'category': 'INDIVIDUAL',
-            'channel': 0,
-            'telecommand1': 100,
-            'timestamp': '2025-01-15T12:00:00Z',
-            'raw': '112366000001232123456100122',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 112,
+                "source_mmsi": "232123456",
+                "dest_mmsi": "366000001",
+                "category": "INDIVIDUAL",
+                "channel": 0,
+                "telecommand1": 100,
+                "timestamp": "2025-01-15T12:00:00Z",
+                "raw": "112366000001232123456100122",
+            }
+        )
 
         msg = parse_dsc_message(raw)
         assert msg is not None
-        assert msg['channel'] == 0
+        assert msg["channel"] == 0
 
     def test_format_dsc_for_display(self):
         """Test message formatting for display."""
         from utils.dsc.parser import format_dsc_for_display
 
         msg = {
-            'category': 'DISTRESS',
-            'source_mmsi': '232123456',
-            'source_country': 'United Kingdom',
-            'dest_mmsi': '002320001',
-            'nature_of_distress': 'FIRE',
-            'latitude': 51.5074,
-            'longitude': -0.1278,
-            'telecommand1_text': 'F3E_G3E_ALL',
-            'channel': 16,
-            'timestamp': '2025-01-15T12:00:00Z'
+            "category": "DISTRESS",
+            "source_mmsi": "232123456",
+            "source_country": "United Kingdom",
+            "dest_mmsi": "002320001",
+            "nature_of_distress": "FLOODING",
+            "latitude": 51.5074,
+            "longitude": -0.1278,
+            "telecommand1_text": "F3E/G3E ALL MODES TP",
+            "channel": 16,
+            "timestamp": "2025-01-15T12:00:00Z",
         }
 
         output = format_dsc_for_display(msg)
 
-        assert 'DISTRESS' in output
-        assert '232123456' in output
-        assert 'United Kingdom' in output
-        assert 'FIRE' in output
-        assert '51.5074' in output
-        assert 'Channel: 16' in output
+        assert "DISTRESS" in output
+        assert "232123456" in output
+        assert "United Kingdom" in output
+        assert "FLOODING" in output
+        assert "51.5074" in output
+        assert "Channel: 16" in output
 
 
 class TestDSCDecoder:
@@ -491,29 +523,28 @@ class TestDSCDecoder:
     def decoder(self):
         """Create a DSC decoder instance."""
         # Skip if scipy not available
-        pytest.importorskip('scipy')
-        pytest.importorskip('numpy')
+        pytest.importorskip("scipy")
+        pytest.importorskip("numpy")
         from utils.dsc.decoder import DSCDecoder
+
         return DSCDecoder()
 
     def test_decode_mmsi_valid(self, decoder):
         """Test MMSI decoding from symbols."""
-        # Each symbol is 2 BCD digits
-        # To encode MMSI 232123456, we need:
-        # 02-32-12-34-56 -> symbols [2, 32, 12, 34, 56]
-        symbols = [2, 32, 12, 34, 56]
+        # 5 symbols, transmitted C5C4C3C2C1, are 10 digits X1...X10.
+        # Per ITU-R M.493-16: "digit X10 is always the digit 0" - X10 is
+        # the LAST digit, so the real 9-digit MMSI is digits 1-9.
+        # Uses a real MMSI seen throughout this decoder's over-the-air testing.
+        symbols = [33, 82, 16, 79, 40]
         result = decoder._decode_mmsi(symbols)
-        assert result == '232123456'
-
+        assert result == "338216794"
     def test_decode_mmsi_with_leading_zeros(self, decoder):
-        """Test MMSI decoding handles leading zeros."""
-        # Coast station: 002320001
-        # Padded to 10 digits: 0002320001
-        # BCD pairs: 00-02-32-00-01 -> [0, 2, 32, 0, 1]
-        symbols = [0, 2, 32, 0, 1]
+        """Test MMSI decoding handles leading zeros (coast station)."""
+        # Coast station MMSI 002275100 (CROSS Gris Nez, a real coast
+        # station seen in real DSC traffic during this decoder's testing)
+        symbols = [0, 22, 75, 10, 0]
         result = decoder._decode_mmsi(symbols)
-        assert result == '002320001'
-
+        assert result == "002275100"
     def test_decode_mmsi_short_symbols(self, decoder):
         """Test MMSI decoding returns None for short symbol list."""
         result = decoder._decode_mmsi([1, 2, 3])
@@ -521,57 +552,59 @@ class TestDSCDecoder:
 
     def test_decode_mmsi_invalid_symbols(self, decoder):
         """Test MMSI decoding returns None for out-of-range symbols."""
-        # Symbols > 99 should cause decode to fail
         symbols = [100, 32, 12, 34, 56]
         result = decoder._decode_mmsi(symbols)
         assert result is None
-
     def test_decode_position_northeast(self, decoder):
         """Test position decoding for NE quadrant."""
-        # Quadrant 10 = NE (lat+, lon+)
-        # Position: 51°30'N, 0°10'E
-        # lon_deg = symbols[3]*100 + symbols[4] = 0, lon_min = symbols[5] = 10
-        symbols = [10, 51, 30, 0, 0, 10, 0, 0, 0, 0]
+        # Quadrant 0 = NE per ITU-R M.493 Annex 1 Sec 8.1.2 (single digit,
+        # not a 2-digit symbol value). Position: 51 deg 30'N, 000 deg 10'E
+        symbols = [5, 13, 0, 0, 10]
         result = decoder._decode_position(symbols)
-
         assert result is not None
-        assert result['lat'] == pytest.approx(51.5, rel=0.01)
-        assert result['lon'] == pytest.approx(0.1667, rel=0.01)
-
+        assert result["lat"] == pytest.approx(51.5, rel=0.01)
+        assert result["lon"] == pytest.approx(0.1667, rel=0.01)
     def test_decode_position_northwest(self, decoder):
         """Test position decoding for NW quadrant."""
-        # Quadrant 11 = NW (lat+, lon-)
-        # Position: 40°42'N, 74°00'W (NYC area)
-        symbols = [11, 40, 42, 0, 74, 0, 0, 0, 0, 0]
+        # Quadrant 1 = NW. Position: 40 deg 42'N, 074 deg 00'W (NYC area)
+        symbols = [14, 4, 20, 74, 0]
         result = decoder._decode_position(symbols)
-
         assert result is not None
-        assert result['lat'] > 0  # North
-        assert result['lon'] < 0  # West
-
+        assert result["lat"] > 0  # North
+        assert result["lon"] < 0  # West
     def test_decode_position_southeast(self, decoder):
         """Test position decoding for SE quadrant."""
-        # Quadrant 0 = SE (lat-, lon+)
-        symbols = [0, 33, 51, 1, 51, 12, 0, 0, 0, 0]
+        # Quadrant 2 = SE. Position: 33 deg 51'S, 151 deg 12'E (Sydney area)
+        symbols = [23, 35, 11, 51, 12]
         result = decoder._decode_position(symbols)
-
         assert result is not None
-        assert result['lat'] < 0  # South
-        assert result['lon'] > 0  # East
-
+        assert result["lat"] < 0  # South
+        assert result["lon"] > 0  # East
     def test_decode_position_short_symbols(self, decoder):
         """Test position decoding handles short symbol list."""
         result = decoder._decode_position([10, 51, 30])
         assert result is None
 
     def test_decode_position_invalid_values(self, decoder):
-        """Test position decoding handles invalid values gracefully."""
-        # Latitude > 90 should be treated as 0
-        symbols = [10, 95, 30, 0, 10, 0, 0, 0, 0, 0]
+        """Test position decoding flags (not silently discards or
+        clamps) physically-impossible values.
+
+        Design: a partial/uncertain position can still be valuable
+        (e.g. for search and rescue, where an approximate position
+        beats none at all) - so out-of-range components are NOT
+        discarded, but the result is explicitly flagged via
+        position_uncertain/position_issue so downstream consumers know
+        not to trust it blindly. Constructed so degrees genuinely
+        decode to 95 (impossible) - see position_issue for exact
+        derivation.
+        """
+        symbols = [9, 50, 30, 0, 10]
         result = decoder._decode_position(symbols)
         assert result is not None
-        assert result['lat'] == pytest.approx(0.5, rel=0.01)  # 0 deg + 30 min
-
+        assert result["position_uncertain"] is True
+        assert "latitude degrees" in result["position_issue"]
+        # the longitude portion is unaffected and still usable
+        assert result["lon"] == pytest.approx(0.1667, rel=0.01)
     def test_bits_to_symbol(self, decoder):
         """Test bit to symbol conversion."""
         # Symbol value is first 7 bits (LSB first)
@@ -593,8 +626,14 @@ class TestDSCDecoder:
         assert decoder._detect_dot_pattern() is True
 
     def test_detect_dot_pattern_insufficient(self, decoder):
-        """Test dot pattern not detected with insufficient alternations."""
-        decoder.bit_buffer = [1, 0] * 40  # Only 80 bits, below 200 threshold
+        """Test dot pattern not detected with insufficient bits buffered.
+
+        VHF DSC uses a 20-bit dot pattern (checked within a 24-bit
+        window) - not the old HF/MF 200-bit/100-alternation threshold.
+        16 bits is below the minimum window needed to even attempt
+        detection.
+        """
+        decoder.bit_buffer = [1, 0] * 8  # 16 bits, below the 24-bit window
         assert decoder._detect_dot_pattern() is False
 
     def test_detect_dot_pattern_not_alternating(self, decoder):
@@ -602,20 +641,26 @@ class TestDSCDecoder:
         decoder.bit_buffer = [1, 1, 1, 1, 0, 0, 0, 0] * 5
         assert decoder._detect_dot_pattern() is False
 
-    def test_bounded_phasing_strip(self, decoder):
-        """Test that >7 phasing symbols causes decode to return None."""
-        # Build message bits: 10 phasing symbols (120) + format + data
-        # Each symbol is 10 bits. Phasing symbol 120 = 0b1111000 LSB first
-        # 120 in 7 bits LSB-first: 0,0,0,1,1,1,1 + 3 check bits
-        # 120 = 0b1111000 -> LSB first: 0,0,0,1,1,1,1 -> ones=4 (even) -> check [0,0,0]
-        phasing_bits = [0, 0, 0, 1, 1, 1, 1, 0, 0, 0]  # symbol 120
-        # 10 phasing symbols (>7 max)
-        decoder.message_bits = phasing_bits * 10
-        # Add some non-phasing symbols after (enough for a message)
-        # Symbol 112 (INDIVIDUAL) = 0b1110000 LSB-first: 0,0,0,0,1,1,1 -> ones=3 (odd) -> need odd check
-        # For simplicity, just add enough bits for the decoder to attempt
-        for _ in range(20):
-            decoder.message_bits.extend([0, 0, 0, 0, 1, 1, 1, 1, 0, 0])
+    def test_no_anchor_returns_none(self, decoder):
+        """Test that a symbol stream with no valid, repeating format
+        specifier never produces a decode.
+
+        Replaces the old test_bounded_phasing_strip, which tested the
+        pre-fix-9 flat-parser's phasing-symbol-counting logic (bounding
+        a linear strip to <=7 symbols). That mechanism no longer exists
+        - fix 9 replaced it with anchor detection (the first position
+        where a real format-specifier value repeats 2 symbol-positions
+        later). This test exercises the equivalent safety property
+        (malformed/non-message data never produces a bogus decode)
+        against the actual current mechanism: symbol 126 is a real,
+        valid ten-unit-code value but is never a format specifier, so
+        no anchor can ever be found no matter how much data accumulates.
+        """
+        # Symbol 126 = info bits [0,1,1,1,1,1,1] (LSB first) + check
+        # bits [0,0,1] (MSB first, encoding 1 B-element) - a genuinely
+        # valid, check-bit-correct symbol, just never a format specifier.
+        symbol_126_bits = [0, 1, 1, 1, 1, 1, 1, 0, 0, 1]
+        decoder.message_bits = symbol_126_bits * 60  # 60 symbols, plenty
         result = decoder._try_decode_message()
         assert result is None
 
@@ -628,6 +673,7 @@ class TestDSCDecoder:
         # Create 5 normal symbols + EOS at position 5 — should be skipped
         # Followed by more symbols and a real EOS at position 15
         from utils.dsc.decoder import DSCDecoder
+
         d = DSCDecoder()
 
         # Build symbols manually: we need _try_decode_message to find EOS too early
@@ -648,7 +694,7 @@ class TestDSCDecoder:
         # message truncated at position 5.
         # Just verify no crash and either None or a valid longer message
         # (not truncated at the early EOS)
-        assert result is None or len(result.get('raw', '')) > 18
+        assert result is None or len(result.get("raw", "")) > 18
 
     def test_bits_to_symbol_check_bit_validation(self, decoder):
         """Test that _bits_to_symbol rejects symbols with invalid check bits."""
@@ -668,29 +714,41 @@ class TestDSCDecoder:
 
         from utils.dsc.parser import parse_dsc_message
 
-        raw = json.dumps({
-            'type': 'dsc',
-            'format': 123,
-            'source_mmsi': '232123456',
-            'category': 'SAFETY',
-            'timestamp': '2025-01-15T12:00:00Z',
-            'raw': '123232123456100122',
-        })
+        raw = json.dumps(
+            {
+                "type": "dsc",
+                "format": 123,
+                "source_mmsi": "232123456",
+                "category": "SAFETY",
+                "timestamp": "2025-01-15T12:00:00Z",
+                "raw": "123232123456100122",
+            }
+        )
         msg = parse_dsc_message(raw)
         assert msg is not None
-        assert msg['is_critical'] is True
+        assert msg["is_critical"] is True
 
 
 class TestDSCConstants:
     """Tests for DSC constants."""
 
     def test_format_codes_completeness(self):
-        """Test that all ITU-R M.493 format specifiers are defined."""
+        """Test format specifiers match ITU-R M.493 exactly.
+
+        Asserts values, not just key presence. Checking keys alone
+        passed while 112 and 120 were swapped, which labelled a routine
+        individual call as DISTRESS and a real mayday as INDIVIDUAL.
+        """
         from utils.dsc.constants import FORMAT_CODES
 
-        # ITU-R M.493 format specifiers (and only these)
-        expected_keys = {102, 112, 114, 116, 120, 123}
-        assert set(FORMAT_CODES.keys()) == expected_keys
+        assert FORMAT_CODES == {
+            102: "GEOGRAPHIC_AREA",
+            112: "DISTRESS",
+            114: "GROUP",
+            116: "ALL_SHIPS",
+            120: "INDIVIDUAL",
+            123: "INDIVIDUAL_SEMI_AUTO",
+        }
 
     def test_valid_format_specifiers_set(self):
         """Test VALID_FORMAT_SPECIFIERS matches FORMAT_CODES keys."""
@@ -705,30 +763,41 @@ class TestDSCConstants:
         assert {117, 122, 127} == VALID_EOS
 
     def test_distress_nature_codes_completeness(self):
-        """Test that all distress nature codes are defined."""
+        """Test distress nature codes match ITU-R M.493 exactly.
+
+        Asserts values, not just membership: a membership-only check
+        passes even when every label is shifted off its code, which is
+        how these codes drifted a full position out of alignment.
+        """
         from utils.dsc.constants import DISTRESS_NATURE_CODES
 
-        # ITU-R M.493 distress nature codes
-        assert 100 in DISTRESS_NATURE_CODES  # UNDESIGNATED
-        assert 101 in DISTRESS_NATURE_CODES  # FIRE
-        assert 102 in DISTRESS_NATURE_CODES  # FLOODING
-        assert 103 in DISTRESS_NATURE_CODES  # COLLISION
-        assert 106 in DISTRESS_NATURE_CODES  # SINKING
-        assert 109 in DISTRESS_NATURE_CODES  # PIRACY
-        assert 110 in DISTRESS_NATURE_CODES  # MOB
+        assert DISTRESS_NATURE_CODES == {
+            100: "FIRE_EXPLOSION",
+            101: "FLOODING",
+            102: "COLLISION",
+            103: "GROUNDING",
+            104: "LISTING_CAPSIZE_DANGER",
+            105: "SINKING",
+            106: "DISABLED_ADRIFT",
+            107: "UNDESIGNATED",
+            108: "ABANDONING_SHIP",
+            109: "PIRACY_ARMED_ROBBERY",
+            110: "MAN_OVERBOARD",
+            112: "EPIRB",
+        }
 
     def test_mid_country_map_completeness(self):
         """Test that common MID codes are defined."""
         from utils.dsc.constants import MID_COUNTRY_MAP
 
         # Verify some key maritime nations
-        assert '232' in MID_COUNTRY_MAP  # UK
-        assert '366' in MID_COUNTRY_MAP  # USA
-        assert '351' in MID_COUNTRY_MAP  # Panama
-        assert '257' in MID_COUNTRY_MAP  # Norway
-        assert '211' in MID_COUNTRY_MAP  # Germany
-        assert '503' in MID_COUNTRY_MAP  # Australia
-        assert '431' in MID_COUNTRY_MAP  # Japan
+        assert "232" in MID_COUNTRY_MAP  # UK
+        assert "366" in MID_COUNTRY_MAP  # USA
+        assert "351" in MID_COUNTRY_MAP  # Panama
+        assert "257" in MID_COUNTRY_MAP  # Norway
+        assert "211" in MID_COUNTRY_MAP  # Germany
+        assert "503" in MID_COUNTRY_MAP  # Australia
+        assert "431" in MID_COUNTRY_MAP  # Japan
 
     def test_vhf_channel_70_frequency(self):
         """Test DSC Channel 70 frequency constant."""
@@ -754,17 +823,18 @@ class TestDSCConstants:
 
         assert len(TELECOMMAND_CODES_FULL) == 128
         # Known codes map correctly
-        assert TELECOMMAND_CODES_FULL[100] == 'F3E_G3E_ALL'
-        assert TELECOMMAND_CODES_FULL[107] == 'DISTRESS_ACK'
+        assert TELECOMMAND_CODES_FULL[100] == "F3E/G3E ALL MODES TP"
+        assert TELECOMMAND_CODES_FULL[107] == "DISTRESS_ACK"
+        assert TELECOMMAND_CODES_FULL[118] == "TEST"
         # Unknown codes map to "UNKNOWN"
-        assert TELECOMMAND_CODES_FULL[0] == 'UNKNOWN'
-        assert TELECOMMAND_CODES_FULL[99] == 'UNKNOWN'
+        assert TELECOMMAND_CODES_FULL[0] == "UNKNOWN"
+        assert TELECOMMAND_CODES_FULL[99] == "UNKNOWN"
 
     def test_telecommand_formats(self):
         """Test TELECOMMAND_FORMATS contains correct format codes."""
         from utils.dsc.constants import TELECOMMAND_FORMATS
 
-        assert {112, 114, 116, 120, 123} == TELECOMMAND_FORMATS
+        assert {102, 114, 116, 120, 123} == TELECOMMAND_FORMATS
 
     def test_min_symbols_for_format(self):
         """Test MIN_SYMBOLS_FOR_FORMAT constant."""

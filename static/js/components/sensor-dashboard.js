@@ -15,15 +15,6 @@ const SensorDashboard = (function () {
             .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    function formatAge(timestamp) {
-        if (!timestamp) return '';
-        const ts = typeof timestamp === 'string' ? new Date(timestamp).getTime() : Number(timestamp);
-        const s = Math.floor((Date.now() - ts) / 1000);
-        if (s < 10) return 'just now';
-        if (s < 60) return `${s}s ago`;
-        return `${Math.floor(s / 60)}m ago`;
-    }
-
     function isRecent(timestamp) {
         if (!timestamp) return false;
         const ts = typeof timestamp === 'string' ? new Date(timestamp).getTime() : Number(timestamp);
@@ -105,7 +96,7 @@ const SensorDashboard = (function () {
     }
 
     function buildCardHTML(msg, history, primaryColor) {
-        const age     = formatAge(msg.timestamp);
+        const age     = InterceptTime.relTimeHtml(msg.timestamp);
         const fresh   = isRecent(msg.timestamp);
         const batLow  = msg.battery === 'LOW';
         const sparkHTML = history.length > 0
@@ -162,17 +153,20 @@ const SensorDashboard = (function () {
     // ---- Show / hide / reset ----
 
     function applyViewState(mode) {
-        const view   = document.getElementById('sensorDashboardView');
-        const output = document.getElementById('output');
+        const view    = document.getElementById('sensorDashboardView');
+        const output  = document.getElementById('output');
+        const feedCol = document.querySelector('.pdir-feed-col');
 
         if (mode === 'sensor') {
             const saved = localStorage.getItem(STORAGE_KEY) || 'dashboard';
             const isDash = saved === 'dashboard';
-            if (view)   view.style.display   = isDash ? 'block' : 'none';
-            if (output) output.style.display = isDash ? 'none'  : '';
+            if (view)    view.style.display    = isDash ? 'block' : 'none';
+            if (output)  output.style.display  = isDash ? 'none'  : '';
+            if (feedCol) feedCol.style.display = isDash ? 'none'  : '';
             _updateToggle(isDash);
         } else {
-            if (view) view.style.display = 'none';
+            if (view)    view.style.display    = 'none';
+            if (feedCol) feedCol.style.display = '';
         }
     }
 

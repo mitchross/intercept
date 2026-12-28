@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from scipy.signal import firwin, lfilter
 
 from .constants import (
     FREQ_PIXEL_HIGH,
@@ -18,8 +19,7 @@ from .constants import (
 )
 
 
-def goertzel(samples: np.ndarray, target_freq: float,
-             sample_rate: int = SAMPLE_RATE) -> float:
+def goertzel(samples: np.ndarray, target_freq: float, sample_rate: int = SAMPLE_RATE) -> float:
     """Compute Goertzel energy at a single target frequency.
 
     O(N) per frequency - more efficient than FFT when only a few
@@ -48,6 +48,15 @@ def goertzel(samples: np.ndarray, target_freq: float,
     s1 = 0.0
     s2 = 0.0
 
+    if isinstance(samples, np.ndarray) and samples.dtype == np.float64 and samples.ndim == 1:
+        # Run the same recurrence in C: s[k] = x[k] + coeff*s[k-1] - s[k-2]
+        # is an IIR filter with denominator (1, -coeff, 1).
+        s = lfilter((1.0,), (1.0, -coeff, 1.0), samples)
+        s1 = s[-1]
+        if n > 1:
+            s2 = s[-2]
+        return s1 * s1 + s2 * s2 - coeff * s1 * s2
+
     for sample in samples:
         s0 = sample + coeff * s1 - s2
         s2 = s1
@@ -56,8 +65,7 @@ def goertzel(samples: np.ndarray, target_freq: float,
     return s1 * s1 + s2 * s2 - coeff * s1 * s2
 
 
-def goertzel_mag(samples: np.ndarray, target_freq: float,
-                 sample_rate: int = SAMPLE_RATE) -> float:
+def goertzel_mag(samples: np.ndarray, target_freq: float, sample_rate: int = SAMPLE_RATE) -> float:
     """Compute Goertzel magnitude (square root of energy).
 
     Args:
@@ -71,8 +79,9 @@ def goertzel_mag(samples: np.ndarray, target_freq: float,
     return math.sqrt(max(0.0, goertzel(samples, target_freq, sample_rate)))
 
 
-def detect_tone(samples: np.ndarray, candidates: list[float],
-                sample_rate: int = SAMPLE_RATE) -> tuple[float | None, float]:
+def detect_tone(
+    samples: np.ndarray, candidates: list[float], sample_rate: int = SAMPLE_RATE
+) -> tuple[float | None, float]:
     """Detect which candidate frequency has the strongest energy.
 
     Args:
@@ -98,16 +107,20 @@ def detect_tone(samples: np.ndarray, candidates: list[float],
     others = [e for f, e in energies.items() if f != max_freq]
     avg_others = sum(others) / len(others) if others else 0.0
 
-    ratio = max_energy / avg_others if avg_others > 0 else float('inf')
+    ratio = max_energy / avg_others if avg_others > 0 else float("inf")
 
     if ratio >= MIN_ENERGY_RATIO:
         return max_freq, ratio
     return None, ratio
 
 
-def estimate_frequency(samples: np.ndarray, freq_low: float = 1000.0,
-                       freq_high: float = 2500.0, step: float = 25.0,
-                       sample_rate: int = SAMPLE_RATE) -> float:
+def estimate_frequency(
+    samples: np.ndarray,
+    freq_low: float = 1000.0,
+    freq_high: float = 2500.0,
+    step: float = 25.0,
+    sample_rate: int = SAMPLE_RATE,
+) -> float:
     """Estimate the dominant frequency in a range using Goertzel sweep.
 
     Sweeps through frequencies in the given range and returns the one
@@ -168,8 +181,7 @@ def freq_to_pixel(frequency: float) -> int:
     return max(0, min(255, int(normalized * 255 + 0.5)))
 
 
-def samples_for_duration(duration_s: float,
-                         sample_rate: int = SAMPLE_RATE) -> int:
+def samples_for_duration(duration_s: float, sample_rate: int = SAMPLE_RATE) -> int:
     """Calculate number of samples for a given duration.
 
     Args:
@@ -182,8 +194,7 @@ def samples_for_duration(duration_s: float,
     return int(duration_s * sample_rate + 0.5)
 
 
-def goertzel_batch(audio_matrix: np.ndarray, frequencies: np.ndarray,
-                   sample_rate: int = SAMPLE_RATE) -> np.ndarray:
+def goertzel_batch(audio_matrix: np.ndarray, frequencies: np.ndarray, sample_rate: int = SAMPLE_RATE) -> np.ndarray:
     """Compute Goertzel energy for multiple audio segments at multiple frequencies.
 
     Vectorized implementation using numpy broadcasting.  Processes all
@@ -212,12 +223,56 @@ def goertzel_batch(audio_matrix: np.ndarray, frequencies: np.ndarray,
     s2 = np.zeros_like(s1)
 
     for n in range(N):
-        samples_n = audio_matrix[:, n:n + 1]  # (M, 1) — broadcasts with (M, F)
+        samples_n = audio_matrix[:, n : n + 1]  # (M, 1) — broadcasts with (M, F)
         s0 = samples_n + coeff * s1 - s2
         s2 = s1
         s1 = s0
 
     return s1 * s1 + s2 * s2 - coeff * s1 * s2
+
+
+class StreamingBandpass:
+    """Linear-phase FIR bandpass applied statefully across chunks.
+
+    rtl_fm's SSB output carries noise across the full output bandwidth
+    (24 kHz at 48 kS/s) while all SSTV tones live between 1100 and
+    2300 Hz (±250 Hz tuning offset). The instantaneous-frequency pixel
+    demodulator reads the spectral centroid of whatever it is given, so
+    unfiltered wideband noise drags every pixel toward white even when
+    the narrowband Goertzel VIS detector hears the signal clearly.
+    Linear phase keeps sync-to-pixel timing exact; the constant group
+    delay is harmless because VIS detection and pixel decoding happen
+    on the same delayed stream.
+    """
+
+    def __init__(
+        self,
+        sample_rate: int = SAMPLE_RATE,
+        low_hz: float = 400.0,
+        high_hz: float = 3000.0,
+        num_taps: int = 257,
+    ):
+        self._taps = firwin(num_taps, [low_hz, high_hz], pass_zero=False, fs=sample_rate)
+        self._zi = np.zeros(num_taps - 1, dtype=np.float64)
+        # Discard the group delay so the filtered stream stays time-aligned
+        # with the input: otherwise the tail of the VIS stop bit (1200 Hz)
+        # leaks past the handover point and merges with the first sync pulse.
+        self._to_drop = (num_taps - 1) // 2
+
+    def process(self, samples: np.ndarray) -> np.ndarray:
+        """Filter one chunk, carrying filter state to the next call."""
+        if len(samples) == 0:
+            return samples
+        out, self._zi = lfilter(self._taps, (1.0,), samples, zi=self._zi)
+        if self._to_drop:
+            k = min(self._to_drop, len(out))
+            out = out[k:]
+            self._to_drop -= k
+        return out
+
+    def flush(self) -> np.ndarray:
+        """Push out the samples still inside the filter (file decoding)."""
+        return self.process(np.zeros((len(self._taps) - 1) // 2, dtype=np.float64))
 
 
 def normalize_audio(raw: np.ndarray) -> np.ndarray:

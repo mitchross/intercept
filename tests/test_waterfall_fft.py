@@ -130,8 +130,8 @@ class TestBuildBinaryFrame:
         bins = bytes([128] * 1024)
         frame = build_binary_frame(100.0, 102.0, bins)
         msg_type = frame[0]
-        start_freq, end_freq = struct.unpack_from('<ff', frame, 1)
-        bin_count = struct.unpack_from('<H', frame, 9)[0]
+        start_freq, end_freq = struct.unpack_from("<ff", frame, 1)
+        bin_count = struct.unpack_from("<H", frame, 9)[0]
         assert msg_type == 0x01
         assert start_freq == pytest.approx(100.0, abs=0.01)
         assert end_freq == pytest.approx(102.0, abs=0.01)
@@ -157,8 +157,8 @@ class TestBuildBinaryFrame:
 
         # Parse it back
         msg_type = frame[0]
-        parsed_start, parsed_end = struct.unpack_from('<ff', frame, 1)
-        parsed_count = struct.unpack_from('<H', frame, 9)[0]
+        parsed_start, parsed_end = struct.unpack_from("<ff", frame, 1)
+        parsed_count = struct.unpack_from("<H", frame, 9)[0]
         parsed_bins = frame[11:]
 
         assert msg_type == 0x01
@@ -166,3 +166,17 @@ class TestBuildBinaryFrame:
         assert parsed_end == pytest.approx(end, abs=0.01)
         assert parsed_count == 2048
         assert parsed_bins == bins
+
+
+class TestCs8ToComplex:
+    """hackrf_transfer outputs signed 8-bit I/Q."""
+
+    def test_signed_bytes_are_centred_on_zero(self):
+        from utils.waterfall_fft import cs8_to_complex
+
+        result = cs8_to_complex(bytes([0, 0, 127, 0x81, 0x80, 64]))
+        assert result[0] == pytest.approx(0 + 0j)
+        assert result[1].real == pytest.approx(127 / 128)
+        assert result[1].imag == pytest.approx(-127 / 128)
+        assert result[2].real == pytest.approx(-1.0)
+        assert result[2].imag == pytest.approx(0.5)
