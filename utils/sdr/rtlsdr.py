@@ -7,21 +7,53 @@ with existing RTL-SDR installations. No SoapySDR dependency required.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
 import re
 import subprocess
+import sys
+import tempfile
 
 from utils.dependencies import get_tool_path
 
 from .base import CommandBuilder, SDRCapabilities, SDRDevice, SDRType
+from .csdr_pipeline import CSDR_MODULATIONS, capture_plan, csdr_demod_script, decimations
 
-logger = logging.getLogger('intercept.sdr.rtlsdr')
+logger = logging.getLogger("intercept.sdr.rtlsdr")
+
+# Directory dump1090 writes aircraft.json to (Enhanced Mode-S / cockpit fields).
+# The ADS-B route reads this to enrich SBS-tracked aircraft.
+DUMP1090_JSON_DIR = os.path.join(tempfile.gettempdir(), "intercept_dump1090_json")
+
+# rtl_tcp client feeding the csdr pipeline for remote devices
+RTLTCP_IQ_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rtltcp_iq.py")
+
+# RTL2832 sample rates: 225001-300000 or 900001-3200000 S/s. The low band
+# keeps rtl_tcp traffic at ~0.5 MB/s for narrowband modes.
+_RTL_LOW_RATE_MIN = 225_001
+_RTL_LOW_RATE_MAX = 300_000
+_RTL_HIGH_RATE_MIN = 900_001
+
+
+def _dump1090_supports_write_json(dump1090_path: str) -> bool:
+    """Whether the installed dump1090/readsb variant supports --write-json.
+
+    dump1090-fa, dump1090-mutability and readsb do; the original Malcolm
+    Robb dump1090 does not. Adding an unsupported flag would abort startup,
+    so this is feature-detected before the flag is used.
+    """
+    try:
+        result = subprocess.run([dump1090_path, "--help"], capture_output=True, text=True, timeout=5)
+        return "--write-json" in (result.stdout + result.stderr)
+    except (subprocess.SubprocessError, OSError):
+        return False
 
 
 def _rtl_fm_demod_mode(modulation: str) -> str:
     """Map app/UI modulation names to rtl_fm demod tokens."""
-    mod = str(modulation or '').lower().strip()
-    return 'wbfm' if mod == 'wfm' else mod
+    mod = str(modulation or "").lower().strip()
+    return "wbfm" if mod == "wfm" else mod
 
 
 def _rtl_tool_supports_bias_t(tool_path: str) -> bool:
@@ -31,16 +63,11 @@ def _rtl_tool_supports_bias_t(tool_path: str) -> bool:
     rtl-sdr packages shipped by most distros.
     """
     try:
-        result = subprocess.run(
-            [tool_path, '--help'],
-            capture_output=True,
-            text=True,
-            timeout=5
-        )
+        result = subprocess.run([tool_path, "--help"], capture_output=True, text=True, timeout=5)
         help_text = result.stdout + result.stderr
         # Match "-T" as a CLI flag (e.g. "[-T]" or "-T enable bias"),
         # not as part of "DVB-T" or similar text.
-        return bool(re.search(r'(?<!\w)-T\b', help_text))
+        return bool(re.search(r"(?<!\w)-T\b", help_text))
     except Exception as e:
         logger.warning(f"Could not detect bias-t support for {tool_path}: {e}")
         return False
@@ -54,13 +81,10 @@ def enable_bias_t_via_rtl_biast(device_index: int = 0) -> bool:
 
     Returns True if bias-t was enabled successfully.
     """
-    rtl_biast_path = get_tool_path('rtl_biast') or 'rtl_biast'
+    rtl_biast_path = get_tool_path("rtl_biast") or "rtl_biast"
     try:
         result = subprocess.run(
-            [rtl_biast_path, '-b', '1', '-d', str(device_index)],
-            capture_output=True,
-            text=True,
-            timeout=5
+            [rtl_biast_path, "-b", "1", "-d", str(device_index)], capture_output=True, text=True, timeout=5
         )
         if result.returncode == 0:
             logger.info(f"Bias-t enabled via rtl_biast on device {device_index}")
@@ -83,13 +107,10 @@ def disable_bias_t_via_rtl_biast(device_index: int = 0) -> bool:
 
     Returns True if bias-t was disabled successfully.
     """
-    rtl_biast_path = get_tool_path('rtl_biast') or 'rtl_biast'
+    rtl_biast_path = get_tool_path("rtl_biast") or "rtl_biast"
     try:
         result = subprocess.run(
-            [rtl_biast_path, '-b', '0', '-d', str(device_index)],
-            capture_output=True,
-            text=True,
-            timeout=5
+            [rtl_biast_path, "-b", "0", "-d", str(device_index)], capture_output=True, text=True, timeout=5
         )
         if result.returncode == 0:
             logger.info(f"Bias-t disabled via rtl_biast on device {device_index}")
@@ -104,6 +125,28 @@ def disable_bias_t_via_rtl_biast(device_index: int = 0) -> bool:
         return False
 
 
+def rtl_startup_error(tool: str, process: subprocess.Popen, device: SDRDevice) -> str | None:
+    """Why an rtl_* tool died right after launch, or None if it is still running.
+
+    Call after PROCESS_START_WAIT, before any thread starts reading stderr.
+    """
+    if process.poll() is None:
+        return None
+    stderr = ""
+    with contextlib.suppress(Exception):
+        stderr = (process.stderr.read() or b"").decode("utf-8", errors="replace").strip()
+    message = f"{tool} exited during startup (code {process.returncode})"
+    if stderr:
+        message += f": {stderr[-500:].rstrip('.')}"
+    if device.is_network:
+        message += (
+            f". Check that the rtl_tcp server {device.rtl_tcp_host}:{device.rtl_tcp_port} "
+            "is running, reachable and not serving another client (rtl_tcp accepts one "
+            "at a time); FM/AM over rtl_tcp needs csdr installed."
+        )
+    return message
+
+
 def _get_dump1090_bias_t_flag(dump1090_path: str) -> str | None:
     """Detect the correct bias-t flag for the installed dump1090 variant.
 
@@ -114,17 +157,12 @@ def _get_dump1090_bias_t_flag(dump1090_path: str) -> str | None:
     Returns the correct flag string or None if bias-t is not supported.
     """
     try:
-        result = subprocess.run(
-            [dump1090_path, '--help'],
-            capture_output=True,
-            text=True,
-            timeout=5
-        )
+        result = subprocess.run([dump1090_path, "--help"], capture_output=True, text=True, timeout=5)
         help_text = result.stdout + result.stderr
 
         # Check for dump1090-fa/readsb style flag (no hyphen)
-        if '--enable-biast' in help_text:
-            return '--enable-biast'
+        if "--enable-biast" in help_text:
+            return "--enable-biast"
 
         # No bias-t support found
         return None
@@ -146,7 +184,7 @@ class RTLSDRCommandBuilder(CommandBuilder):
         supports_bias_t=True,
         supports_ppm=True,
         tx_capable=False,
-        supports_iq_capture=True
+        supports_iq_capture=True,
     )
 
     def _get_device_arg(self, device: SDRDevice) -> str:
@@ -174,55 +212,117 @@ class RTLSDRCommandBuilder(CommandBuilder):
         """
         Build rtl_fm command for FM demodulation.
 
-        Used for pager decoding. Supports local devices and rtl_tcp connections.
+        Used for pager decoding. Supports local devices and rtl_tcp connections:
+        stock rtl_fm has no rtl_tcp client, so remote devices stream I/Q
+        through rtltcp_iq.py into the shared csdr pipeline instead.
 
         Args:
             direct_sampling: Enable direct sampling mode (0=off, 1=I-branch,
                 2=Q-branch). Use 2 for HF reception below 24 MHz.
         """
-        rtl_fm_path = get_tool_path('rtl_fm') or 'rtl_fm'
+        csdr_modulation = "wfm" if str(modulation).lower() == "wbfm" else str(modulation).lower()
+        if device.is_network and csdr_modulation in CSDR_MODULATIONS:
+            csdr_path = get_tool_path("csdr")
+            if csdr_path:
+                return self._build_rtltcp_csdr_command(
+                    device,
+                    frequency_mhz,
+                    sample_rate,
+                    gain,
+                    ppm,
+                    csdr_modulation,
+                    squelch,
+                    bias_t,
+                    direct_sampling,
+                    csdr_path,
+                )
+            logger.warning("csdr not found; rtl_fm cannot open rtl_tcp devices, so this remote start will fail")
+
+        rtl_fm_path = get_tool_path("rtl_fm") or "rtl_fm"
         demod_mode = _rtl_fm_demod_mode(modulation)
         cmd = [
             rtl_fm_path,
-            '-d', self._get_device_arg(device),
-            '-f', f'{frequency_mhz}M',
-            '-M', demod_mode,
-            '-s', str(sample_rate),
+            "-d",
+            self._get_device_arg(device),
+            "-f",
+            f"{frequency_mhz}M",
+            "-M",
+            demod_mode,
+            "-s",
+            str(sample_rate),
         ]
 
         if gain is not None and gain > 0:
-            cmd.extend(['-g', str(gain)])
+            cmd.extend(["-g", str(gain)])
 
         if ppm is not None and ppm != 0:
-            cmd.extend(['-p', str(ppm)])
+            cmd.extend(["-p", str(ppm)])
 
         if squelch is not None and squelch > 0:
-            cmd.extend(['-l', str(squelch)])
+            cmd.extend(["-l", str(squelch)])
 
         if direct_sampling is not None:
             # Older rtl_fm builds (common in Docker/distro packages) don't
             # support -D; they use -E direct / -E direct2 instead.
             if direct_sampling == 1:
-                cmd.extend(['-E', 'direct'])
+                cmd.extend(["-E", "direct"])
             elif direct_sampling == 2:
-                cmd.extend(['-E', 'direct2'])
+                cmd.extend(["-E", "direct2"])
 
         if bias_t:
             if _rtl_tool_supports_bias_t(rtl_fm_path):
-                cmd.append('-T')
+                cmd.append("-T")
             else:
                 logger.warning("Bias-t requested but rtl_fm does not support -T (RTL-SDR Blog drivers required).")
 
         # Output to stdout for piping
-        cmd.append('-')
+        cmd.append("-")
 
         return cmd
+
+    def _build_rtltcp_csdr_command(
+        self,
+        device: SDRDevice,
+        frequency_mhz: float,
+        sample_rate: int,
+        gain: float | None,
+        ppm: int | None,
+        modulation: str,
+        squelch: int | None,
+        bias_t: bool,
+        direct_sampling: int | None,
+        csdr_path: str,
+    ) -> list[str]:
+        """rtltcp_iq.py (CU8 from the rtl_tcp server) | csdr demod, s16 out."""
+        min_rate = _RTL_LOW_RATE_MIN
+        capture_rate, tune_hz = capture_plan(frequency_mhz, sample_rate, modulation, min_rate)
+        channel_decim, _ = decimations(sample_rate, modulation, min_rate)
+        # The low band only works when the channel (capture/2/decim wide on
+        # each side) stays clear of the DC spike capture/8 away
+        if capture_rate > _RTL_LOW_RATE_MAX or channel_decim <= 4:
+            min_rate = _RTL_HIGH_RATE_MIN
+            capture_rate, tune_hz = capture_plan(frequency_mhz, sample_rate, modulation, min_rate)
+
+        source = [sys.executable, RTLTCP_IQ_SCRIPT, "--host", str(device.rtl_tcp_host)]
+        source += ["--port", str(device.rtl_tcp_port), "--freq", str(tune_hz), "--rate", str(capture_rate)]
+        if gain is not None and gain > 0:
+            source += ["--gain", str(gain)]
+        if ppm:
+            source += ["--ppm", str(ppm)]
+        if direct_sampling in (1, 2):
+            source += ["--direct-sampling", str(direct_sampling)]
+        if bias_t:
+            source.append("--bias-t")
+
+        script = csdr_demod_script(source, csdr_path, modulation, sample_rate, min_rate, squelch)
+        return [get_tool_path("bash") or "bash", "-c", script]
 
     def build_adsb_command(
         self,
         device: SDRDevice,
         gain: float | None = None,
-        bias_t: bool = False
+        bias_t: bool = False,
+        ppm: int | None = None,
     ) -> list[str]:
         """
         Build dump1090 command for ADS-B decoding.
@@ -239,16 +339,21 @@ class RTLSDRCommandBuilder(CommandBuilder):
                 "connect to its SBS output (port 30003)."
             )
 
-        dump1090_path = get_tool_path('dump1090') or 'dump1090'
-        cmd = [
-            dump1090_path,
-            '--net',
-            '--device-index', str(device.index),
-            '--quiet'
-        ]
+        dump1090_path = get_tool_path("dump1090") or "dump1090"
+        cmd = [dump1090_path, "--net", "--device-index", str(device.index), "--quiet"]
+
+        # Enhanced Mode-S / cockpit fields (roll, IAS/Mach, mag heading,
+        # selected altitude) are only in dump1090's JSON output, not the SBS
+        # port. Emit aircraft.json when the variant supports it (feature-detected
+        # so builds without --write-json still start).
+        if _dump1090_supports_write_json(dump1090_path):
+            cmd.extend(["--write-json", DUMP1090_JSON_DIR])
 
         if gain is not None:
-            cmd.extend(['--gain', str(int(gain))])
+            cmd.extend(["--gain", str(int(gain))])
+
+        if ppm:
+            cmd.extend(["--ppm", str(ppm)])
 
         if bias_t:
             bias_t_flag = _get_dump1090_bias_t_flag(dump1090_path)
@@ -271,7 +376,7 @@ class RTLSDRCommandBuilder(CommandBuilder):
         frequency_mhz: float = 433.92,
         gain: float | None = None,
         ppm: int | None = None,
-        bias_t: bool = False
+        bias_t: bool = False,
     ) -> list[str]:
         """
         Build rtl_433 command for ISM band sensor decoding.
@@ -281,27 +386,22 @@ class RTLSDRCommandBuilder(CommandBuilder):
         Note: rtl_433's -T flag is for timeout, NOT bias-t.
         Bias-t is enabled via the device string suffix :biast=1
         """
-        rtl_433_path = get_tool_path('rtl_433') or 'rtl_433'
+        rtl_433_path = get_tool_path("rtl_433") or "rtl_433"
 
         # Build device argument with optional bias-t suffix
         # rtl_433 uses :biast=1 suffix on device string, not -T flag
         # (-T is timeout in rtl_433)
         device_arg = self._get_device_arg(device)
         if bias_t:
-            device_arg = f'{device_arg}:biast=1'
+            device_arg = f"{device_arg}:biast=1"
 
-        cmd = [
-            rtl_433_path,
-            '-d', device_arg,
-            '-f', f'{frequency_mhz}M',
-            '-F', 'json'
-        ]
+        cmd = [rtl_433_path, "-d", device_arg, "-f", f"{frequency_mhz}M", "-F", "json"]
 
         if gain is not None and gain > 0:
-            cmd.extend(['-g', str(int(gain))])
+            cmd.extend(["-g", str(int(gain))])
 
         if ppm is not None and ppm != 0:
-            cmd.extend(['-p', str(ppm)])
+            cmd.extend(["-p", str(ppm)])
 
         return cmd
 
@@ -313,6 +413,7 @@ class RTLSDRCommandBuilder(CommandBuilder):
         tcp_port: int = 10110,
         udp_host: str | None = None,
         udp_port: int | None = None,
+        ppm: int | None = None,
     ) -> list[str]:
         """
         Build AIS-catcher command for AIS vessel tracking.
@@ -322,25 +423,30 @@ class RTLSDRCommandBuilder(CommandBuilder):
         """
         if device.is_network:
             raise ValueError(
-                "AIS-catcher does not support rtl_tcp. "
-                "For remote AIS, run AIS-catcher on the remote machine."
+                "AIS-catcher does not support rtl_tcp. For remote AIS, run AIS-catcher on the remote machine."
             )
 
         cmd = [
-            'AIS-catcher',
-            f'-d:{device.index}',  # Device index (colon format required)
-            '-S', str(tcp_port), 'JSON_FULL', 'on',  # TCP server with full JSON output
-            '-q',  # Quiet mode (less console output)
+            "AIS-catcher",
+            f"-d:{device.index}",  # Device index (colon format required)
+            "-S",
+            str(tcp_port),
+            "JSON_FULL",
+            "on",  # TCP server with full JSON output
+            "-q",  # Quiet mode (less console output)
         ]
 
         if gain is not None and gain > 0:
-            cmd.extend(['-gr', 'TUNER', str(int(gain))])
+            cmd.extend(["-gr", "TUNER", str(int(gain))])
+
+        if ppm:
+            cmd.extend(["-p", str(ppm)])
 
         if bias_t:
-            cmd.extend(['-gr', 'BIASTEE', 'on'])
+            cmd.extend(["-gr", "BIASTEE", "on"])
 
         if udp_host and udp_port:
-            cmd.extend(['-u', udp_host, str(udp_port)])
+            cmd.extend(["-u", udp_host, str(udp_port)])
 
         return cmd
 
@@ -352,37 +458,40 @@ class RTLSDRCommandBuilder(CommandBuilder):
         gain: float | None = None,
         ppm: int | None = None,
         bias_t: bool = False,
-        output_format: str = 'cu8',
+        output_format: str = "cu8",
     ) -> list[str]:
         """
         Build rtl_sdr command for raw I/Q capture.
 
         Outputs unsigned 8-bit I/Q pairs to stdout for waterfall display.
         """
-        rtl_sdr_path = get_tool_path('rtl_sdr') or 'rtl_sdr'
+        rtl_sdr_path = get_tool_path("rtl_sdr") or "rtl_sdr"
         freq_hz = int(frequency_mhz * 1e6)
 
         cmd = [
             rtl_sdr_path,
-            '-d', self._get_device_arg(device),
-            '-f', str(freq_hz),
-            '-s', str(sample_rate),
+            "-d",
+            self._get_device_arg(device),
+            "-f",
+            str(freq_hz),
+            "-s",
+            str(sample_rate),
         ]
 
         if gain is not None and gain > 0:
-            cmd.extend(['-g', str(gain)])
+            cmd.extend(["-g", str(gain)])
 
         if ppm is not None and ppm != 0:
-            cmd.extend(['-p', str(ppm)])
+            cmd.extend(["-p", str(ppm)])
 
         if bias_t:
             if _rtl_tool_supports_bias_t(rtl_sdr_path):
-                cmd.append('-T')
+                cmd.append("-T")
             else:
                 logger.warning("Bias-t requested but rtl_sdr does not support -T (RTL-SDR Blog drivers required).")
 
         # Output to stdout
-        cmd.append('-')
+        cmd.append("-")
 
         return cmd
 
@@ -394,4 +503,3 @@ class RTLSDRCommandBuilder(CommandBuilder):
     def get_sdr_type(cls) -> SDRType:
         """Return SDR type."""
         return SDRType.RTL_SDR
-
