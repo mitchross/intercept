@@ -5,7 +5,10 @@
 ###############################################################################
 # Stage 1: Builder — compile all tools from source
 ###############################################################################
-FROM python:3.11-slim AS builder
+FROM python:3.11-slim AS python-base
+RUN python -m pip install --no-cache-dir --upgrade "pip>=26.3.1" "setuptools>=84.2.1"
+
+FROM python-base AS builder
 
 WORKDIR /tmp/build
 
@@ -185,7 +188,7 @@ RUN cd /tmp \
 RUN cd /tmp \
     && git clone --depth 1 https://github.com/projecthorus/radiosonde_auto_rx.git \
     && cd radiosonde_auto_rx/auto_rx \
-    && pip install --no-cache-dir -r requirements.txt semver \
+    && pip install --no-cache-dir -r requirements.txt "semver>=3.1.3" \
     && bash build.sh \
     && mkdir -p /staging/opt/radiosonde_auto_rx/auto_rx \
     && cp -r . /staging/opt/radiosonde_auto_rx/auto_rx/ \
@@ -193,10 +196,8 @@ RUN cd /tmp \
     && rm -rf /tmp/radiosonde_auto_rx
 
 # Build rtlamr (utility meter decoder - requires Go)
-# Go 1.22.5 ships a stdlib with CVE-2025-68121 (CRITICAL); 1.24.13/1.25.7 are the
-# first patched releases, so pin the current stable toolchain instead.
 RUN cd /tmp \
-    && curl -fsSL "https://go.dev/dl/go1.27.1.linux-$(dpkg --print-architecture).tar.gz" | tar -C /usr/local -xz \
+    && curl -fsSL "https://go.dev/dl/go1.27.5.linux-$(dpkg --print-architecture).tar.gz" | tar -C /usr/local -xz \
     && export PATH="$PATH:/usr/local/go/bin" \
     && export GOPATH=/tmp/gopath \
     && go install github.com/bemasher/rtlamr@latest \
@@ -206,7 +207,7 @@ RUN cd /tmp \
 ###############################################################################
 # Stage 2: Runtime — lean image with only runtime dependencies
 ###############################################################################
-FROM python:3.11-slim
+FROM python-base
 
 LABEL maintainer="INTERCEPT Project"
 LABEL description="Signal Intelligence Platform for SDR monitoring"
